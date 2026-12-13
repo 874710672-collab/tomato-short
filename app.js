@@ -166,10 +166,19 @@
     const busyNow = !!busy;
 
     const isManual = k === 'manual';
+    const isPolish = k === 'polish';
     els.bGen.hidden = busyNow || has || isManual;
     els.bRevise.hidden = busyNow || !has || isManual;
     els.bRegen.hidden = busyNow || !has || isManual;
-    els.bApprove.hidden = busyNow || !has;
+    els.bApprove.hidden = busyNow || (!has && !isPolish);
+    if (isPolish) {
+      els.bGen.textContent = '✧ 润色这一稿';
+      els.bGen.hidden = busyNow;
+      els.bRegen.hidden = true;
+      els.bRevise.hidden = true;
+      els.bApprove.textContent = '不润色 · 直接进入人工修改';
+      els.bApprove.hidden = busyNow;
+    }
     if (isManual) {
       els.bApprove.textContent = '完成 · 这篇定稿了';
       els.dockInfo.textContent = '左边随便改（自动保存），右边是 AI 原文，不会被改动';
@@ -182,8 +191,17 @@
     els.bRevise.title = fb ? '带上原稿 + 你的意见，只改意见提到的地方' : '先在右边写审核意见';
     els.bRegen.textContent = k === 'draft' ? '↻ 重写本节' : '↻ 重新生成';
     els.bGen.textContent = k === 'draft' ? '写这一节' : '生成';
-    els.bApprove.textContent = k === 'polish' ? '进入人工修改'
-      : k === 'draft' ? '正文写完 · 进入润色' : '通过 · 进入下一环节';
+    els.bApprove.textContent = k === 'draft' ? '正文写完 · 直接进入润色' : '通过 · 进入下一环节';
+
+    if (isPolish) {
+      // 润色环节放在最后赋值，避免被上面的默认文案覆盖
+      els.bGen.textContent = '✧ 润色这一稿';
+      els.bGen.hidden = busyNow;
+      els.bRegen.hidden = true;
+      els.bRevise.hidden = true;
+      els.bApprove.textContent = '不润色 · 直接进入人工修改';
+      els.bApprove.hidden = busyNow;
+    }
 
     if (busyNow) {
       const n = Engine.countWords(busy.text || '');
@@ -467,7 +485,7 @@
       setting: '基于已通过的选题，生成设定、人物、核心矛盾与情绪爆点。',
       outline: '生成分节大纲：每节都有目标、场景、beat、情绪走向和结尾钩子。',
       draft: '大纲通过后进入正文，可逐节写、也能一键全自动。',
-      polish: '全文润色成可发布的定稿。'
+      polish: '各节正文已直接拼接在这里（没有调用 AI）。\n直接点「不润色 · 直接进入人工修改」即可；想要 AI 打磨文字，再点「✧ 润色这一稿」。'
     }[k] || '';
   }
 
@@ -1077,13 +1095,26 @@
     flushEdits();
     const k = cur.step;
     const s = cur.steps[k];
-    if (!Engine.cur(cur, k) && !(k === 'draft' && (s.parts || []).length)) { toast('还没有内容'); return; }
+    if (!Engine.cur(cur, k) && !(k === 'draft' && (s.parts || []).length)) {
+      if (k === 'polish') {
+        const joined = Engine.joinDraft(cur);
+        if (!joined.trim()) { toast('还没有正文内容'); return; }
+        if (!s.versions || !s.versions.length) { s.versions = [{ text: joined, at: Date.now(), plain: true }]; s.sel = 0; }
+        s.status = s.status || 'joined';
+      } else { toast('还没有内容'); return; }
+    }
     if (k === 'draft') {
       const plan = Engine.outlinePlan(Engine.cur(cur, 'outline'));
       const total = plan.length || Engine.tierInfo(cur).parts;
       if ((s.parts || []).length < total) { if (!confirm('还有节没写完，仍然通过？')) return; }
       s.versions = [{ text: Engine.joinDraft(cur), at: Date.now() }];
       s.sel = 0;
+      // 直接机械拼接进「润色成稿」，不调用 AI
+      const joined = Engine.joinDraft(cur);
+      const ps = cur.steps.polish;
+      ps.versions = [{ text: joined, at: Date.now(), plain: true }];
+      ps.sel = 0;
+      ps.status = 'joined';
     }
     s.status = 'done';
     if (k === 'topic') {
@@ -1644,8 +1675,9 @@
   $('#btnExport').onclick = openExport;
   els.bGen.onclick = () => {
     if (!cur) return;
-    if (cur.step === 'draft') doDraftPart(cur.steps.draft.partIdx || 0, false);
-    else doGen(cur.step);
+    if (cur.step === 'draft') return doDraftPart(cur.steps.draft.partIdx || 0, { mode: 'fresh' });
+    if (cur.step === 'polish') return doPolishChunks({ mode: 'fresh' });
+    doGen(cur.step);
   };
   els.bRegen.onclick = doRegen;
   els.bApprove.onclick = doApprove;
@@ -2024,9 +2056,10 @@
   $('#btnDraft').onclick = openDraft;
   $('#btnExport').onclick = openExport;
   els.bGen.onclick = () => {
-    if (!cur) return;
-    if (cur.step === 'draft') doDraftPart(cur.steps.draft.partIdx || 0, false);
-    else doGen(cur.step);
+    if (!cur || busy) return;
+    if (cur.step === 'draft') return doDraftPart(cur.steps.draft.partIdx || 0, { mode: 'fresh' });
+    if (cur.step === 'polish') return doPolishChunks({ mode: 'fresh' });
+    doGen(cur.step);
   };
   els.bRegen.onclick = doRegen;
   els.bRevise.onclick = doRevise;
