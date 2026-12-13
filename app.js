@@ -2109,6 +2109,16 @@
   function renderSettings() {
     stage.innerHTML = '';
     const cfg = Store.cfg();
+    // 顶部快捷提示：更新检查入口在页面最底部
+    const tip = el('div', 'upd-tip');
+    tip.appendChild(el('span', '', '看到旧版本？'));
+    const jb = el('button', 'mini', '↓ 去底部检查更新');
+    jb.onclick = () => {
+      const cc = document.querySelector('.cache-ver');
+      if (cc) cc.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    };
+    tip.appendChild(jb);
+    stage.appendChild(tip);
     const c = el('div', 'card');
     c.appendChild(el('h3', '', 'AI 接口（OpenAI 兼容）'));
     const mk = (key, label, ph, area, type) => {
@@ -2198,20 +2208,57 @@
       pc.appendChild(acc);
     });
     stage.appendChild(pc);
+
+    // 缓存与更新
+    const cc = el('div', 'card');
+    cc.appendChild(el('h3', '', '缓存与更新'));
+    cc.appendChild(el('div', 'hint', 'App 会缓存文件以便离线打开，但有时会导致「改了看不到新版」。点下面的按钮可以强制拉最新版本，不用删图标重装。'));
+    const cur_ver = (document.querySelector('script[src*="app.js"]') || {}).src || '';
+    const mv = cur_ver.match(/v=(\d+)/);
+    cc.appendChild(el('div', 'cache-ver', '当前版本：v' + (mv ? mv[1] : '?')));
+
+    const rows = el('div', 'doc-ops');
+    const b1 = el('button', 'primary-btn', '↻ 检查并更新到最新');
+    b1.onclick = async () => {
+      b1.disabled = true;
+      b1.textContent = '正在更新…';
+      try {
+        const n = await clearAppCache(true);
+        toast(n ? '已清除 ' + n + ' 个缓存，正在重新加载' : '缓存已是最新，重新加载');
+        setTimeout(() => location.reload(), 500);
+      } catch (e) {
+        b1.disabled = false;
+        b1.textContent = '↻ 检查并更新到最新';
+        toast('更新失败：' + e.message);
+      }
+    };
+    const b2 = el('button', 'ghost-btn', '仅强制刷新页面');
+    b2.onclick = () => { location.reload(); };
+    rows.appendChild(b1); rows.appendChild(b2);
+    cc.appendChild(rows);
+    cc.appendChild(el('div', 'hint', '提示：如果更新后仍看到旧内容，核对上面「当前版本」有没有变大。'));
+    stage.appendChild(cc);
+
     stage.appendChild(el('div', 'pad'));
   }
-  /* ===== 顶部与步骤条 ===== */
 
-
-
-
-
-
-
-
-  /* ===== 空状态 ===== */
-
-
+  /* 清除 Service Worker 缓存；返回清掉的条数 */
+  async function clearAppCache(reload) {
+    let count = 0;
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      for (const k of keys) {
+        if (await caches.delete(k)) count++;
+      }
+    }
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      for (const r of regs) {
+        try { await r.unregister(); count++; } catch (e) {}
+      }
+    }
+    return count;
+  }
   /* ===== 事件绑定 ===== */
   $('#btnHome').onclick = () => {
     if (busy) { toast('正在生成，先停一下'); return; }
@@ -2234,12 +2281,7 @@
     if (busy) { busy.ctrl.abort(); toast('已停止'); }
   };
 
-  // 暴露给 Engine.autoDraft 的界面句柄
-
   /* 启动 */
-  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
 
   render();
 })();
