@@ -115,11 +115,15 @@ ${lines}
     const partWords = (plan[idx] && plan[idx].words) || Math.round(t.words / Math.max(t.parts, plan.length || t.parts));
     const prev = parts.slice(0, idx).map(x => x.title + '\n' + x.body).join('\n\n').slice(-2500);
     const fb = fbText(draft);
+    const lead = (draft.lead || '').trim();
+    const prevText = (idx === 0 && lead)
+      ? '【本文导语（已写好，放在正文前面，不要重复它交代过的内容）】\n' + lead
+      : prev;
     const user = PROMPTS.fill(P.draft, {
       topic: cur(p, 'topic'),
       setting: cur(p, 'setting'),
       outline: cur(p, 'outline'),
-      prev: prev,
+      prev: prevText,
       brief: briefText(p.brief),
       partTitle,
       partWords,
@@ -148,8 +152,12 @@ ${lines}
     return p;
   }
 
-  function joinDraft(p) {
-    return (p.steps.draft.parts || []).map(x => x.title + '\n' + x.body).join('\n\n').trim();
+  function joinDraft(p, withLead) {
+    const d = p.steps.draft || {};
+    const body = (d.parts || []).map(x => x.title + '\n' + x.body).join('\n\n').trim();
+    const lead = (d.lead || '').trim();
+    if (withLead !== false && lead) return lead + '\n\n' + body;
+    return body;
   }
 
   /* ===== 改写原稿：带上上一版 + 意见，只改该改的地方 ===== */
