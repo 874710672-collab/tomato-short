@@ -642,6 +642,9 @@
     d.parts = d.parts || [];
     const plan = Engine.outlinePlan(Engine.cur(cur, 'outline'));
     const total = plan.length || Engine.tierInfo(cur).parts;
+    // 导语区（在正文之前，独立一块）
+    renderLeadCard(root);
+
     const wrap = el('div', 'split');
     const left = el('div'); const right = el('div');
     wrap.appendChild(left); wrap.appendChild(right);
@@ -1537,6 +1540,169 @@
     });
   }
 
+  /* ===== 导语区（正文步骤顶部的独立区块） ===== */
+  function renderLeadCard(root) {
+    const d = cur.steps.draft;
+    d.lead = d.lead || '';
+    d.leadVersions = d.leadVersions || [];
+
+    const c = el('div', 'card lead-card');
+    const h = el('h3', '', '导语');
+    const cnt = Engine.countWords(d.lead);
+    h.appendChild(el('span', 'tag', cnt ? cnt + ' 字' : '未写'));
+    c.appendChild(h);
+    c.appendChild(el('div', 'hint', '放在正文前面的引子，150-300 字。一行一句，情绪只压不放，最后一句留钩子。'));
+
+    if (d.leadVersions.length > 1) {
+      const vt = el('div', 'vers');
+      d.leadVersions.forEach((v, i) => {
+        const t = el('button', 'ver-tab' + (i === d.leadSel ? ' on' : ''), '导语 ' + (i + 1));
+        t.onclick = () => {
+          flushEdits();
+          d.leadSel = i;
+          d.lead = d.leadVersions[i].text;
+          Store.save(cur); render();
+        };
+        vt.appendChild(t);
+      });
+      c.appendChild(vt);
+    }
+
+    const view = el('div', 'doc lead-doc');
+    view.textContent = d.lead || '还没写导语。点下方「生成导语」，一次给 3 个候选。';
+    if (!d.lead) view.style.color = '#6e6b78';
+    c.appendChild(view);
+
+    const ops = el('div', 'doc-ops');
+    const b1 = el('button', 'mini', '✧ 生成导语');
+    b1.onclick = () => doLead('fresh');
+    const b2 = el('button', 'mini', '✎ 按意见改');
+    b2.onclick = () => doLead('revise');
+    const b3 = el('button', 'mini fit-btn', '✧ 导语诊断');
+    b3.onclick = () => doLeadFit();
+    const b4 = el('button', 'mini', '编辑');
+    b4.onclick = () => toggleLeadEdit(c, view, d);
+    const b5 = el('button', 'mini', '复制');
+    b5.onclick = () => copy(d.lead);
+    ops.appendChild(b1); ops.appendChild(b2); ops.appendChild(b3); ops.appendChild(b4); ops.appendChild(b5);
+    if (d.lead) {
+      const b6 = el('button', 'mini danger', '清除');
+      b6.onclick = () => {
+        if (!confirm('清空导语？')) return;
+        d.lead = ''; Store.save(cur); render();
+      };
+      ops.appendChild(b6);
+    }
+    c.appendChild(ops);
+
+    if (d.leadFit) {
+      const fb = el('div', 'fit-body');
+      parseFit(d.leadFit.text).forEach(b => {
+        const sec = el('div', 'fit-sec');
+        sec.appendChild(el('div', 'fit-h', b.title));
+        b.lines.forEach(l => sec.appendChild(el('div', 'fit-li', l)));
+        fb.appendChild(sec);
+      });
+      const wrap = el('div', 'lead-fit');
+      wrap.appendChild(fb);
+      c.appendChild(wrap);
+    }
+
+    root.appendChild(c);
+  }
+
+  function toggleLeadEdit(card, view, d) {
+    let ed = card.querySelector('.lead-editor');
+    if (ed) {
+      d.lead = ed.value;
+      Store.save(cur); render();
+      return;
+    }
+    ed = el('textarea', 'lead-editor');
+    ed.value = d.lead || '';
+    ed.rows = 10;
+    view.style.display = 'none';
+    card.insertBefore(ed, view);
+    ed.focus();
+  }
+
+  async function doLead(mode) {
+    if (busy || !cur) return;
+    if (!Store.cfg().apiKey) { openSettings(); toast('先填 API Key'); return; }
+    const d = cur.steps.draft;
+    flushEdits();
+    if (mode === 'revise' && !(d.feedback || '').trim()) {
+      toast('先在右边写审核意见，说明导语要往哪改');
+      const ta = $('.review textarea');
+      if (ta) { ta.focus(); ta.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+      return;
+    }
+    const P = PROMPTS.get();
+    const t = Engine.tierInfo(cur);
+    setBusy(mode === 'revise' ? '正在按意见改导语' : '正在生成导语', 'draft');
+    try {
+      const out = await API.chat({
+        messages: API.buildMessages(P.system, PROMPTS.fill(P.lead, {
+          topic: window.pickedTopic ? window.pickedTopic() : Engine.cur(cur, 'topic'),
+          setting: Engine.cur(cur, 'setting'),
+          outline: Engine.cur(cur, 'outline'),
+          brief: Engine.briefText(cur.brief),
+          feedback: (d.feedback || '').trim() ? '作者的意见（必须照改）：\n' + d.feedback : ''
+        })),
+        onDelta: (x, full) => { busy.text = full; tickDock(); },
+        signal: busy.ctrl.signal
+      });
+      const cands = parseLeads(out);
+      if (!cands.length) throw new Error('没有解析出导语，原文：' + out.slice(0, 160));
+      cands.forEach(txt => d.leadVersions.unshift({ text: txt, at: Date.now() }));
+      if (d.leadVersions.length > 12) d.leadVersions.length = 12;
+      d.lead = cands[0];
+      d.leadSel = 0;
+      Store.save(cur);
+      endBusy();
+      toast('已生成 ' + cands.length + ' 个导语，点上方标签切换');
+    } catch (e) { endBusy(e); }
+  }
+
+  function parseLeads(text) {
+    const out = [];
+    const re = /===导语\s*\d+===([\s\S]*?)---导语结束---/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const t = m[1].trim();
+      if (t) out.push(t);
+    }
+    if (!out.length) {
+      const t = String(text).trim();
+      if (t && !t.startsWith('===导语')) out.push(t);
+    }
+    return out;
+  }
+
+  async function doLeadFit() {
+    if (busy || !cur) return;
+    if (!Store.cfg().apiKey) { openSettings(); return; }
+    const d = cur.steps.draft;
+    if (!d.lead || !d.lead.trim()) { toast('先写导语'); return; }
+    flushEdits();
+    const P = PROMPTS.get();
+    setBusy('正在诊断导语', 'draft');
+    try {
+      const out = await API.chat({
+        messages: API.buildMessages(P.system, PROMPTS.fill(P.leadFit, {
+          lead: d.lead,
+          outline: Engine.cur(cur, 'outline'),
+          feedback: ''
+        })),
+        onDelta: (x, full) => { busy.text = full; tickDock(); },
+        signal: busy.ctrl.signal
+      });
+      d.leadFit = { text: out.trim(), at: Date.now() };
+      Store.save(cur);
+      endBusy();
+    } catch (e) { endBusy(e); }
+  }
+
   /* ===== 草稿本：随时打开的自由写作窗口 ===== */
   function openDraft() {
     flushEdits();
@@ -2007,10 +2173,10 @@
     pc.appendChild(el('h3', '', '提示词'));
     pc.appendChild(el('div', 'hint', '每个工序的提示词都可以改。{{topic}} 这类占位符会被自动替换成上一步的成果。'));
     const P = PROMPTS.get();
-    const keys = ['system', 'topic', 'setting', 'outline', 'draft', 'polish', 'trendFit', 'fitSetting', 'fitOutline', 'fitDraft', 'fitPolish', 'polishChunk', 'trendExtract', 'trendSuggest'];
+    const keys = ['system', 'topic', 'setting', 'outline', 'draft', 'polish', 'trendFit', 'fitSetting', 'fitOutline', 'fitDraft', 'fitPolish', 'polishChunk', 'lead', 'leadFit', 'trendExtract', 'trendSuggest'];
     const names = { system: '系统提示（全局）', topic: '① 选题', setting: '② 设定人设', outline: '③ 分节大纲', draft: '④ 逐节正文', polish: '⑤ 润色成稿',
       trendFit: '诊断 · 选题方向', fitSetting: '诊断 · 设定', fitOutline: '诊断 · 大纲', fitDraft: '诊断 · 正文', fitPolish: '诊断 · 定稿',
-      polishChunk: '⑤ 润色 · 单段', trendExtract: '热门方向 · 拆解文章', trendSuggest: '热门方向 · 组合创意' };
+      polishChunk: '⑤ 润色 · 单段', lead: '④ 导语 · 生成', leadFit: '④ 导语 · 诊断', trendExtract: '热门方向 · 拆解文章', trendSuggest: '热门方向 · 组合创意' };
     keys.forEach(k => {
       const acc = el('div', 'acc');
       const hd = el('button', 'acc-hd');
