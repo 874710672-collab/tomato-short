@@ -268,3 +268,12 @@ input:focus,textarea:focus,select:focus{outline:2px solid rgba(185,166,255,.35);
 /* 导语 · 参考正文开关 */
 .lead-sw{margin:6px 0 4px}
 .lead-sw input:disabled+span{opacity:.5}
+
+/* 稿件标签上的删除叉 */
+.ver-x{
+  display:inline-block;margin-left:6px;padding:0 2px;border-radius:4px;
+  font-size:12px;opacity:.55;cursor:pointer;line-height:1;
+}
+.ver-x:hover{opacity:1;color:#ff8f7a}
+.ver-tab.on .ver-x{opacity:.75}
+.ver-x:active{background:rgba(255,143,122,.25)}
