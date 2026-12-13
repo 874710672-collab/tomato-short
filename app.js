@@ -1553,6 +1553,19 @@
     c.appendChild(h);
     c.appendChild(el('div', 'hint', '放在正文前面的引子，150-300 字。一行一句，情绪只压不放，最后一句留钩子。'));
 
+    // 参考正文开关
+    const hasDraft = (d.parts || []).some(x => x && x.body && x.body.trim());
+    const sw = el('label', 'switch-row lead-sw');
+    const cb = el('input'); cb.type = 'checkbox';
+    cb.checked = d.useDraftRef !== false;
+    cb.disabled = !hasDraft;
+    cb.onchange = () => { d.useDraftRef = cb.checked; Store.save(cur); render(); };
+    sw.appendChild(cb);
+    sw.appendChild(el('span', '', hasDraft
+      ? '生成导语时参考已写好的正文' + (d.useDraftRef === false ? '（已关闭）' : '')
+      : '生成导语时参考正文（正文还没写，暂不可用）'));
+    c.appendChild(sw);
+
     if (d.leadVersions.length > 1) {
       const vt = el('div', 'vers');
       d.leadVersions.forEach((v, i) => {
@@ -1647,6 +1660,7 @@
           setting: Engine.cur(cur, 'setting'),
           outline: Engine.cur(cur, 'outline'),
           brief: Engine.briefText(cur.brief),
+          draftRef: leadDraftRef(d),
           feedback: (d.feedback || '').trim() ? '作者的意见（必须照改）：\n' + d.feedback : ''
         })),
         onDelta: (x, full) => { busy.text = full; tickDock(); },
@@ -1663,6 +1677,19 @@
       toast('已生成 ' + cands.length + ' 个导语，点上方标签切换');
     } catch (e) { endBusy(e); }
   }
+
+  /* 生成导语时是否参考已写好的正文（受开关控制） */
+  function leadDraftRef(d) {
+    if (d.useDraftRef === false) return '';
+    const body = (d.parts || []).filter(x => x && x.body && x.body.trim());
+    if (!body.length) return '';
+    const text = body.map(x => x.title + '\n' + x.body).join('\n\n').trim();
+    const cut = text.slice(0, 6000);
+    return '已经写好的正文（请从中提炼：找一个最有冲击力的句子或场景作为导语的第一句，'
+      + '把正文里已经埋好的伏笔用上；但**不要把正文直接改写成导语**，导语要独立成立）：\n'
+      + cut;
+  }
+
 
   function parseLeads(text) {
     const out = [];
