@@ -253,3 +253,14 @@ input:focus,textarea:focus,select:focus{outline:2px solid rgba(185,166,255,.35);
 }
 .lead-editor:focus{outline:2px solid rgba(185,166,255,.35);border-color:var(--accent)}
 .lead-fit{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
+
+/* 设置 · 缓存与更新 */
+.cache-ver{font-size:13px;color:var(--accent);font-weight:600;margin:4px 0 10px;font-variant-numeric:tabular-nums}
+
+/* 设置页顶部更新提示 */
+.upd-tip{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:8px 12px;margin-bottom:10px;border-radius:10px;
+  background:rgba(185,166,255,.1);border:1px solid rgba(185,166,255,.22);
+  font-size:12px;color:var(--sub);
+}
