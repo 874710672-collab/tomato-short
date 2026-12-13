@@ -85,6 +85,18 @@
       // sel 越界时校正到最后一版，避免改了却显示旧稿
       if (o.versions.length && (o.sel < 0 || o.sel >= o.versions.length)) o.sel = o.versions.length - 1;
       if (k === 'draft' && !Array.isArray(o.parts)) o.parts = [];
+      if (k === 'draft') {
+        (o.parts || []).forEach(function (pt) {
+          if (!pt) return;
+          if (!Array.isArray(pt.versions)) {
+            // 把现有的 body 转成稿 1
+            pt.versions = (pt.body && pt.body.trim()) ? [{ body: pt.body, at: Date.now(), issues: pt.issues || [] }] : [];
+            pt.sel = pt.versions.length - 1;
+          }
+          if (pt.sel == null) pt.sel = Math.max(0, (pt.versions || []).length - 1);
+          else if (pt.versions && pt.versions.length && (pt.sel < 0 || pt.sel >= pt.versions.length)) pt.sel = pt.versions.length - 1;
+        });
+      }
       if (k === 'draft') { if (typeof o.lead !== 'string') o.lead = ''; if (!Array.isArray(o.leadVersions)) o.leadVersions = []; }
     });
     p.steps = steps;
