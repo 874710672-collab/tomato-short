@@ -113,7 +113,9 @@ ${lines}
     const parts = draft.parts || [];
     const partTitle = (plan[idx] && plan[idx].title) || ('第' + (idx + 1) + '节');
     const partWords = (plan[idx] && plan[idx].words) || Math.round(t.words / Math.max(t.parts, plan.length || t.parts));
-    const prev = parts.slice(0, idx).map(x => x.title + '\n' + x.body).join('\n\n').slice(-2500);
+    const prev = parts.slice(0, idx).map(function (x, i) {
+      return (x ? x.title : '') + '\n' + partBody(p, i);
+    }).join('\n\n').slice(-2500);
     const fb = fbText(draft);
     const lead = (draft.lead || '').trim();
     const prevText = (idx === 0 && lead)
@@ -140,7 +142,11 @@ ${lines}
     for (let i = startIdx; i < total; i++) {
       if (hooks.cancelled()) throw new Error('已停止');
       const r = await genPart(p, i, (d, full) => hooks.onDelta && hooks.onDelta(i, d, full), hooks.signal);
-      p.steps.draft.parts[i] = { title: (plan[i] && plan[i].title) || ('第' + (i + 1) + '节'), body: r.trim() };
+      p.steps.draft.parts[i] = {
+        title: (plan[i] && plan[i].title) || ('第' + (i + 1) + '节'),
+        versions: [{ body: r.trim(), at: Date.now(), issues: [] }],
+        sel: 0
+      };
       p.steps.draft.partIdx = i;
       Store.save(p);
       hooks.onPartDone && hooks.onPartDone(i, p);
@@ -152,9 +158,25 @@ ${lines}
     return p;
   }
 
+  /* 取某一节当前选中的稿 */
+  function partOf(p, idx) {
+    const d = p.steps.draft || {};
+    return (d.parts || [])[idx] || null;
+  }
+  function partBody(p, idx) {
+    const pt = partOf(p, idx);
+    if (!pt) return '';
+    const v = (pt.versions || [])[pt.sel || 0];
+    return v ? v.body : (pt.body || '');
+  }
+
   function joinDraft(p, withLead) {
     const d = p.steps.draft || {};
-    const body = (d.parts || []).map(x => x.title + '\n' + x.body).join('\n\n').trim();
+    const body = (d.parts || []).map(function (x, i) {
+      const t = x ? x.title : '';
+      const b = partBody(p, i);
+      return t + '\n' + b;
+    }).join('\n\n').trim();
     const lead = (d.lead || '').trim();
     if (withLead !== false && lead) return lead + '\n\n' + body;
     return body;
@@ -263,5 +285,5 @@ ${lines}
 
   function polishStepKey() { return 'polish'; }
 
-  window.Engine = { briefText, tierInfo, cur, splitParts, outlinePlan, countWords, genStep, genPart, autoDraft, joinDraft, reviseStep, regenStep, buildContext, REVISE_RULE, polishInChunks, splitForPolish, trendsBlock };
+  window.Engine = { briefText, tierInfo, cur, splitParts, outlinePlan, countWords, genStep, genPart, autoDraft, joinDraft, partOf, partBody, reviseStep, regenStep, buildContext, REVISE_RULE, polishInChunks, splitForPolish, trendsBlock };
 })();
