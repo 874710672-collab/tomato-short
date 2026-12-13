@@ -264,3 +264,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid rgba(185,166,255,.35);
   background:rgba(185,166,255,.1);border:1px solid rgba(185,166,255,.22);
   font-size:12px;color:var(--sub);
 }
+
+/* 导语 · 参考正文开关 */
+.lead-sw{margin:6px 0 4px}
+.lead-sw input:disabled+span{opacity:.5}
