@@ -239,3 +239,17 @@ input:focus,textarea:focus,select:focus{outline:2px solid rgba(185,166,255,.35);
 .dr-count{font-size:12px;color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600}
 .dr-hint{font-size:11px;color:var(--sub);flex:1;min-width:0}
 .dr-acts{display:flex;gap:6px;flex-wrap:wrap}
+
+/* ===== 导语区 ===== */
+.lead-card{border-color:rgba(185,166,255,.28);background:linear-gradient(180deg,rgba(185,166,255,.06),var(--panel))}
+.lead-doc{
+  font-size:15px;line-height:1.95;white-space:pre-wrap;
+  background:var(--panel2);border-radius:10px;padding:12px 14px;margin:8px 0;
+}
+.lead-editor{
+  width:100%;min-height:220px;line-height:1.95;font-size:15px;
+  border:1px solid rgba(185,166,255,.3);border-radius:10px;padding:12px 14px;
+  background:var(--panel2);color:var(--txt);resize:vertical;margin:8px 0;
+}
+.lead-editor:focus{outline:2px solid rgba(185,166,255,.35);border-color:var(--accent)}
+.lead-fit{margin-top:12px;padding-top:12px;border-top:1px dashed var(--line)}
