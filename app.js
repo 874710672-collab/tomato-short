@@ -650,28 +650,59 @@
     wrap.appendChild(left); wrap.appendChild(right);
     root.appendChild(wrap);
 
-    // 左：当前节内容
+    // 左：当前节内容（多稿）
     const card = el('div', 'card');
     const idx = Math.min(d.partIdx || 0, total - 1);
-    const curPart = d.parts[idx];
+    const pt = d.parts[idx];
+    const vers = (pt && pt.versions) || [];
+    const sel = pt ? Math.min(pt.sel || 0, Math.max(0, vers.length - 1)) : 0;
+    const body = vers[sel] ? vers[sel].body : '';
+
     const head = el('h3', '', '正文 · 第' + (idx + 1) + ' / ' + total + ' 节');
-    head.appendChild(el('span', 'tag', curPart ? Engine.countWords(curPart.body) + ' 字' : '未写'));
+    head.appendChild(el('span', 'tag', body ? Engine.countWords(body) + ' 字' : '未写'));
     card.appendChild(head);
-    if (curPart) {
-      const pre = el('div', 'doc');
-      pre.textContent = curPart.body;
-      if (busy && busy.step === 'draft' && busy.partIdx === idx) pre.classList.add('streaming');
-      card.appendChild(pre);
-    } else {
-      const pre = el('div', 'doc');
-      pre.textContent = busy && busy.step === 'draft' ? '' : '这一节还没写。点「生成」写这一节，或点「全自动」。';
-      pre.style.color = '#b3aa9e';
-      if (busy && busy.step === 'draft') pre.classList.add('streaming');
-      card.appendChild(pre);
+
+    if (vers.length) {
+      const vt = el('div', 'vers');
+      vers.forEach((v, i2) => {
+        const t = el('button', 'ver-tab' + (i2 === sel ? ' on' : ''), '稿 ' + (i2 + 1));
+        t.onclick = () => {
+          flushEdits();
+          pt.sel = i2;
+          Store.save(cur); render();
+        };
+        const del = el('span', 'ver-x', '×');
+        del.title = '删除这一稿';
+        del.onclick = (ev) => {
+          ev.stopPropagation();
+          if (vers.length <= 1) { toast('至少要留一稿'); return; }
+          if (!confirm('删除「稿 ' + (i2 + 1) + '」？删了就找不回来了。')) return;
+          pt.versions.splice(i2, 1);
+          if (pt.sel >= pt.versions.length) pt.sel = pt.versions.length - 1;
+          Store.save(cur); render();
+          toast('已删除稿 ' + (i2 + 1));
+        };
+        t.appendChild(del);
+        vt.appendChild(t);
+      });
+      card.appendChild(vt);
     }
-    if (curPart && curPart.issues && curPart.issues.length) {
+
+    const pre = el('div', 'doc');
+    if (body) {
+      pre.textContent = body;
+      if (busy && busy.step === 'draft' && busy.partIdx === idx) pre.classList.add('streaming');
+    } else {
+      pre.textContent = busy && busy.step === 'draft' ? '' : '这一节还没写。点「写这一节」，或点「全自动」。';
+      pre.style.color = '#6e6b78';
+      if (busy && busy.step === 'draft') pre.classList.add('streaming');
+    }
+    card.appendChild(pre);
+
+    const issuesNow = vers[sel] ? (vers[sel].issues || []) : [];
+    if (issuesNow.length) {
       const box = el('div', 'issue-box');
-      curPart.issues.forEach(it => {
+      issuesNow.forEach(it => {
         const line = el('div', 'issue-line ' + (it.level === 'error' ? 'err' : ''));
         line.textContent = (it.level === 'error' ? '● ' : '○ ') + it.msg;
         box.appendChild(line);
@@ -679,25 +710,39 @@
       const recheck = el('button', 'mini', '重新检查');
       recheck.onclick = () => {
         const info = CHECK.parseSetting(Engine.cur(cur, 'setting'));
-        curPart.issues = CHECK.checkText(info, curPart.body, { banned: CHECK.parseBanned(Engine.cur(cur, 'setting')) });
-        persist(); render();
+        vers[sel].issues = CHECK.checkText(info, body, { banned: CHECK.parseBanned(Engine.cur(cur, 'setting')) });
+        Store.save(cur); render();
       };
       box.appendChild(recheck);
       card.appendChild(box);
     }
+
+    // 操作区
     const ops = el('div', 'doc-ops');
-    const rewrite = el('button', 'mini', '按意见改本节');
-    rewrite.onclick = () => doDraftPart(idx, { mode: 'revise' });
-    const regenOne = el('button', 'mini', '重写本节');
-    regenOne.onclick = () => doDraftPart(idx, { mode: 'fresh' });
-    const nextp = el('button', 'mini', '下一节');
-    nextp.onclick = () => { if (idx < total - 1) { flushEdits(); d.partIdx = idx + 1; persist(); render(); } };
-    const prevp = el('button', 'mini', '上一节');
-    prevp.onclick = () => { if (idx > 0) { flushEdits(); d.partIdx = idx - 1; persist(); render(); } };
-    const diag = el('button', 'mini fit-btn', '✧ AI 诊断本节');
-    diag.onclick = () => doFit('draft');
-    ops.appendChild(prevp); ops.appendChild(nextp); ops.appendChild(rewrite); ops.appendChild(regenOne); ops.appendChild(diag);
+    const bPrev = el('button', 'mini', '← 上一节');
+    bPrev.onclick = () => { if (idx > 0) { flushEdits(); d.partIdx = idx - 1; Store.save(cur); render(); } };
+    const bNext = el('button', 'mini', '下一节 →');
+    bNext.onclick = () => { if (idx < total - 1) { flushEdits(); d.partIdx = idx + 1; Store.save(cur); render(); } };
+    const bEdit = el('button', 'mini', '手动编辑');
+    bEdit.onclick = () => openPartEditor(card, pre, pt, sel, idx);
+    const bCopy = el('button', 'mini', '复制');
+    bCopy.onclick = () => copy(body);
+    const bDiag = el('button', 'mini fit-btn', '✧ AI 诊断本节');
+    bDiag.onclick = () => doFit('draft');
+    const bDel = el('button', 'mini danger', '删除这一稿');
+    bDel.onclick = () => {
+      if (!vers.length) { toast('这一节还没有稿'); return; }
+      if (vers.length <= 1) { toast('至少要留一稿'); return; }
+      if (!confirm('删除「稿 ' + (sel + 1) + '」？删了就找不回来了。')) return;
+      pt.versions.splice(sel, 1);
+      if (pt.sel >= pt.versions.length) pt.sel = pt.versions.length - 1;
+      Store.save(cur); render();
+    };
+    ops.appendChild(bPrev); ops.appendChild(bNext); ops.appendChild(bEdit);
+    ops.appendChild(bCopy); ops.appendChild(bDiag);
+    if (vers.length > 1) ops.appendChild(bDel);
     card.appendChild(ops);
+
     left.appendChild(card);
     app.streamEl = card.querySelector('.doc');
 
@@ -716,12 +761,12 @@
         const bad = iss.filter(x => x.level === 'error').length;
         row.appendChild(el('span', 'issue-badge' + (bad ? ' err' : ''), '⚠ ' + iss.length));
       }
-      row.appendChild(el('span', 'pw', pt ? Engine.countWords(pt.body) + '字' : ((plan[i] && plan[i].words) ? plan[i].words + '字' : '')));
+      row.appendChild(el('span', 'pw', pt ? Engine.countWords(Engine.partBody(cur, i)) + '字' + (pt.versions && pt.versions.length > 1 ? ' · ' + pt.versions.length + '稿' : '') : ((plan[i] && plan[i].words) ? plan[i].words + '字' : '')));
       row.onclick = () => { flushEdits(); d.partIdx = i; persist(); render(); };
       pr.appendChild(row);
     }
     listC.appendChild(pr);
-    const totalWords = d.parts.reduce((a, p) => a + (p ? Engine.countWords(p.body) : 0), 0);
+    const totalWords = d.parts.reduce(function (a, p, i) { return a + Engine.countWords(Engine.partBody(cur, i)); }, 0);
     const t = Engine.tierInfo(cur);
     listC.appendChild(el('div', 'words', `已写 ${d.parts.filter(Boolean).length}/${total} 节，合计 ${totalWords} 字（目标 ${t.words} 字）`));
     const auto = el('button', 'primary-btn wide', busy ? '生成中…' : (d.parts.filter(Boolean).length ? '全自动续写剩余节' : '全自动写完所有节'));
@@ -833,44 +878,60 @@
     const d = cur.steps.draft;
     const mode = (opts && opts.mode) || 'fresh';
     if (mode === 'revise' && !(d.feedback || '').trim()) { toast('先写审核意见'); return; }
-    const old = d.parts[idx];
-    if (mode === 'revise' && !old) { toast('这一节还没写，先用「重写本节」'); return; }
-    if (old) {
-      d.history = d.history || [];
-      d.history.unshift({ text: old.title + '\n' + old.body, at: Date.now() });
-      if (d.history.length > 12) d.history.length = 12;
-    }
-    setBusy('正在写第' + (idx + 1) + '节', 'draft');
+    const pt = d.parts[idx];
+    const hasVers = !!(pt && pt.versions && pt.versions.length);
+    if (mode === 'revise' && !hasVers) { toast('这一节还没写，先用「写这一节」'); return; }
+
+    setBusy(mode === 'revise' ? '正在按意见改第' + (idx + 1) + '节' : '正在写第' + (idx + 1) + '节', 'draft');
     busy.partIdx = idx;
     try {
-      let out;
+      let bodyText = '';
       if (mode === 'revise') {
+        const curV = pt.versions[pt.sel || 0];
         const P = PROMPTS.get();
-        const rule = PROMPTS.fill(Engine.REVISE_RULE, { prevText: old.title + '\n' + old.body, feedback: d.feedback });
+        const rule = PROMPTS.fill(Engine.REVISE_RULE, {
+          prevText: (pt.title || '') + '\n' + curV.body,
+          feedback: d.feedback
+        });
         const ctx = Engine.buildContext(cur, 'draft', Engine.tierInfo(cur));
-        out = await API.chat({
+        bodyText = await API.chat({
           messages: API.buildMessages(P.system + '\n\n' + rule, ctx),
           onDelta: (dd, full) => { busy.text = full; if (app.streamEl) app.streamEl.textContent = full; tickDock(); },
           signal: busy.ctrl.signal
         });
+        bodyText = bodyText.trim();
+        // 按意见改：直接覆盖当前稿，不新增
+        curV.body = bodyText;
+        curV.at = Date.now();
+        try {
+          const info = CHECK.parseSetting(Engine.cur(cur, 'setting'));
+          curV.issues = CHECK.checkText(info, bodyText, { banned: CHECK.parseBanned(Engine.cur(cur, 'setting')) });
+        } catch (e) { curV.issues = []; }
+      } else {
+        bodyText = await Engine.genPart(cur, idx, (dd, full) => {
+          busy.text = full;
+          if (app.streamEl) app.streamEl.textContent = full;
+          tickDock();
+        }, busy.ctrl.signal);
+        bodyText = bodyText.trim();
+        const plan = Engine.outlinePlan(Engine.cur(cur, 'outline'));
+        const nv = { body: bodyText, at: Date.now(), issues: [] };
+        try {
+          const info = CHECK.parseSetting(Engine.cur(cur, 'setting'));
+          nv.issues = CHECK.checkText(info, bodyText, { banned: CHECK.parseBanned(Engine.cur(cur, 'setting')) });
+        } catch (e) { nv.issues = []; }
+        if (!d.parts[idx]) d.parts[idx] = { title: (plan[idx] && plan[idx].title) || ('第' + (idx + 1) + '节'), versions: [], sel: 0 };
+        if (!Array.isArray(d.parts[idx].versions)) d.parts[idx].versions = [];
+        d.parts[idx].versions.push(nv);          // 重新生成 = 新增一稿
+        d.parts[idx].sel = d.parts[idx].versions.length - 1;
       }
-      const out2 = mode === 'revise' ? out : await Engine.genPart(cur, idx, (dd, full) => {
-        busy.text = full;
-        if (app.streamEl) app.streamEl.textContent = full;
-        updateDock();
-      }, busy.ctrl.signal);
-      const plan = Engine.outlinePlan(Engine.cur(cur, 'outline'));
-      const bodyText = (mode === 'revise' ? out2 : out2).trim();
-      d.parts[idx] = { title: (plan[idx] && plan[idx].title) || ('第' + (idx + 1) + '节'), body: bodyText };
-      try {
-        const info = CHECK.parseSetting(Engine.cur(cur, 'setting'));
-        d.parts[idx].issues = CHECK.checkText(info, bodyText, { banned: CHECK.parseBanned(Engine.cur(cur, 'setting')) });
-      } catch (e) { d.parts[idx].issues = []; }
       d.partIdx = idx;
       d.status = 'ready';
+      Store.save(cur);
       endBusy();
     } catch (e) { endBusy(e); }
   }
+
 
   async function doAutoDraft() {
     if (busy) return;
@@ -1025,7 +1086,7 @@
       const d = cur.steps.draft;
       const idx = d.partIdx || 0;
       const part = (d.parts || [])[idx];
-      vars.doc = part ? (part.title + '\n' + part.body).slice(0, 8000) : '';
+      vars.doc = part ? (part.title + '\n' + Engine.partBody(cur, (cur.steps.draft.partIdx || 0))).slice(0, 8000) : '';
       meta.label = '第' + (idx + 1) + '节诊断';
     }
     setBusy('正在' + meta.label.replace('诊断', '诊断') + '…', k === 'draft' ? 'draft' : k);
@@ -1517,6 +1578,33 @@
     app.manualTA = ta;
   }
 
+  /* 正文某节的手动编辑：直接改当前稿，不新增稿 */
+  function openPartEditor(card, pre, pt, sel, idx) {
+    let ed = card.querySelector('.part-editor');
+    if (ed) {
+      const v = pt.versions[pt.sel];
+      if (v) v.body = ed.value;
+      Store.save(cur); render();
+      return;
+    }
+    if (!pt || !pt.versions[sel]) { toast('这一节还没写'); return; }
+    ed = el('textarea', 'manual-editor part-editor');
+    ed.value = pt.versions[sel].body;
+    pre.style.display = 'none';
+    card.insertBefore(ed, pre);
+    ed.focus();
+    let t = null;
+    ed.oninput = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        pt.versions[pt.sel].body = ed.value;
+        Store.save(cur);
+      }, 400);
+    };
+    const btn = [...card.querySelectorAll('.doc-ops .mini')].find(b => b.textContent === '手动编辑');
+    if (btn) btn.textContent = '完成编辑';
+  }
+
   /* 查找替换 */
   function openReplace(ta, after) {
     sheet(`<h2>查找替换 <button class="close">✕</button></h2>
@@ -1554,7 +1642,7 @@
     c.appendChild(el('div', 'hint', '放在正文前面的引子，150-300 字。一行一句，情绪只压不放，最后一句留钩子。'));
 
     // 参考正文开关
-    const hasDraft = (d.parts || []).some(x => x && x.body && x.body.trim());
+    const hasDraft = (d.parts || []).some(function (x, i) { return (Engine.partBody(cur, i) || '').trim(); });
     const sw = el('label', 'switch-row lead-sw');
     const cb = el('input'); cb.type = 'checkbox';
     cb.checked = d.useDraftRef !== false;
@@ -1566,7 +1654,7 @@
       : '生成导语时参考正文（正文还没写，暂不可用）'));
     c.appendChild(sw);
 
-    if (d.leadVersions.length > 1) {
+    if (d.leadVersions.length) {
       const vt = el('div', 'vers');
       d.leadVersions.forEach((v, i) => {
         const t = el('button', 'ver-tab' + (i === d.leadSel ? ' on' : ''), '导语 ' + (i + 1));
@@ -1576,6 +1664,20 @@
           d.lead = d.leadVersions[i].text;
           Store.save(cur); render();
         };
+        if (d.leadVersions.length > 1) {
+          const x = el('span', 'ver-x', '×');
+          x.title = '删除这一稿';
+          x.onclick = (ev) => {
+            ev.stopPropagation();
+            if (!confirm('删除「导语 ' + (i + 1) + '」？删了就找不回来了。')) return;
+            d.leadVersions.splice(i, 1);
+            if (d.leadSel >= d.leadVersions.length) d.leadSel = d.leadVersions.length - 1;
+            d.lead = d.leadVersions[d.leadSel] ? d.leadVersions[d.leadSel].text : '';
+            Store.save(cur); render();
+            toast('已删除导语 ' + (i + 1));
+          };
+          t.appendChild(x);
+        }
         vt.appendChild(t);
       });
       c.appendChild(vt);
@@ -1681,7 +1783,7 @@
   /* 生成导语时是否参考已写好的正文（受开关控制） */
   function leadDraftRef(d) {
     if (d.useDraftRef === false) return '';
-    const body = (d.parts || []).filter(x => x && x.body && x.body.trim());
+    const body = (d.parts || []).map(function (x, i) { return { title: x && x.title, body: Engine.partBody(cur, i) }; }).filter(x => x.body && x.body.trim());
     if (!body.length) return '';
     const text = body.map(x => x.title + '\n' + x.body).join('\n\n').trim();
     const cut = text.slice(0, 6000);
