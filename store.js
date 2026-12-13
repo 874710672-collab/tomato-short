@@ -75,7 +75,7 @@
     const steps = p.steps;
     STEPS.forEach(k => {
       const d = { status: 'idle', versions: [], sel: 0, feedback: '' };
-      if (k === 'draft') { d.parts = []; d.partIdx = 0; }
+      if (k === 'draft') { d.parts = []; d.partIdx = 0; d.lead = ''; d.leadVersions = []; d.leadSel = 0; }
       if (k === 'manual') { d.editor = ''; d.lastSave = 0; d.base = ''; }
       // 原地补字段，保持对象引用不变
       const o = steps[k] || (steps[k] = {});
@@ -85,6 +85,7 @@
       // sel 越界时校正到最后一版，避免改了却显示旧稿
       if (o.versions.length && (o.sel < 0 || o.sel >= o.versions.length)) o.sel = o.versions.length - 1;
       if (k === 'draft' && !Array.isArray(o.parts)) o.parts = [];
+      if (k === 'draft') { if (typeof o.lead !== 'string') o.lead = ''; if (!Array.isArray(o.leadVersions)) o.leadVersions = []; }
     });
     p.steps = steps;
     if (!p.trends) p.trends = [];
