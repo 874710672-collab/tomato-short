@@ -775,6 +775,7 @@
     auto.disabled = !!busy;
     listC.appendChild(auto);
     right.appendChild(listC);
+    renderCheckCard(right);
     right.appendChild(reviewCard('draft'));
   }
 
@@ -1934,6 +1935,195 @@
     });
   }
 
+  /* ===== 整篇逻辑检查（报告保存 / 查看 / 删除） ===== */
+  function parseCheckReport(text) {
+    const out = { verdict: '', problems: [], rest: [] };
+    if (!text) return out;
+    const vm = text.match(/【总体判断】\s*([\s\S]*?)(?=\n【|$)/);
+    if (vm) out.verdict = vm[1].trim();
+
+    const re = /===问题===([\s\S]*?)---问题结束---/g;
+    let m;
+    while ((m = re.exec(text))) {
+      const body = m[1];
+      const g = (k) => {
+        const mm = body.match(new RegExp(k + '[:：]\\s*([^\\n]+)'));
+        return mm ? mm[1].trim() : '';
+      };
+      const sev = g('严重程度');
+      const prob = g('问题');
+      if (!prob || /^没发现/.test(prob.replace(/^[，,。\s]+/, ''))) continue;
+      out.problems.push({
+        level: sev || '中',
+        problem: prob,
+        evidence: g('证据'),
+        cause: g('原因归属'),
+        fix: g('怎么改')
+      });
+    }
+    // 剩下两段
+    [['大纲层面的问题', 'outline'], ['正文层面的问题', 'draft']].forEach(([k, key]) => {
+      const mm = text.match(new RegExp('【' + k + '】\\s*([\\s\\S]*?)(?=\\n【|$)'));
+      if (mm && mm[1].trim()) out.rest.push({ title: k, text: mm[1].trim(), key });
+    });
+    return out;
+  }
+
+  function causeTag(cause) {
+    if (/大纲/.test(cause) && /正文|两者|都/.test(cause)) return { t: '两者都有', cls: 'both' };
+    if (/大纲/.test(cause)) return { t: '大纲本身', cls: 'outline' };
+    if (/正文/.test(cause)) return { t: '写正文时', cls: 'draft' };
+    return { t: cause || '未判断', cls: '' };
+  }
+
+  async function doStoryCheck() {
+    if (busy || !cur) return;
+    if (!Store.cfg().apiKey) { openSettings(); toast('先填 API Key'); return; }
+    const d = cur.steps.draft;
+    const draftText = Engine.joinDraft(cur);
+    if (!draftText.trim()) { toast('正文还没写'); return; }
+    flushEdits();
+    const P = PROMPTS.get();
+    setBusy('正在检查整篇逻辑', 'draft');
+    try {
+      const out = await API.chat({
+        messages: API.buildMessages(P.system, PROMPTS.fill(P.storyCheck, {
+          setting: Engine.cur(cur, 'setting'),
+          outline: Engine.cur(cur, 'outline'),
+          draft: draftText.slice(0, 14000),
+          feedback: ''
+        })),
+        onDelta: (x, full) => { busy.text = full; tickDock(); },
+        signal: busy.ctrl.signal
+      });
+      cur.storyChecks = cur.storyChecks || [];
+      cur.storyChecks.unshift({ id: 'c' + Date.now().toString(36), text: out.trim(), at: Date.now() });
+      if (cur.storyChecks.length > 10) cur.storyChecks.length = 10;
+      Store.save(cur);
+      endBusy();
+      toast('逻辑检查完成');
+      openCheckSheet(cur.storyChecks[0]);
+    } catch (e) { endBusy(e); }
+  }
+
+  function openCheckSheet(rec) {
+    if (!rec) return;
+    const r = parseCheckReport(rec.text);
+    const sevCls = (s) => /高/.test(s) ? 'hi' : /中/.test(s) ? 'mid' : 'lo';
+    let html = '<h2>整篇逻辑检查 <button class="close">✕</button></h2>';
+    html += '<div class="chk-time">' + fmtTime(rec.at) + '</div>';
+    if (r.verdict) html += '<div class="chk-verdict">' + esc(r.verdict) + '</div>';
+
+    if (!r.problems.length) {
+      html += '<div class="chk-empty">没发现逻辑问题</div>';
+    } else {
+      html += '<div class="chk-list">';
+      r.problems.forEach((p, i) => {
+        const ct = causeTag(p.cause);
+        html += '<div class="chk-item lv-' + sevCls(p.level) + '">';
+        html += '<div class="chk-head"><span class="chk-sev">' + esc(p.level) + '</span>' +
+          '<span class="chk-idx">问题 ' + (i + 1) + '</span>' +
+          '<span class="chk-cause ' + ct.cls + '">' + esc(ct.t) + '</span></div>';
+        html += '<div class="chk-prob">' + esc(p.problem) + '</div>';
+        if (p.evidence) html += '<div class="chk-row"><b>证据</b>' + esc(p.evidence) + '</div>';
+        if (p.fix) html += '<div class="chk-row"><b>怎么改</b>' + esc(p.fix) + '</div>';
+        html += '</div>';
+      });
+      html += '</div>';
+    }
+    r.rest.forEach(sec => {
+      if (/^没发现/.test(sec.text.trim())) return;
+      html += '<div class="chk-sec"><div class="chk-h">' + esc(sec.title) + '</div><div class="chk-t">' +
+        esc(sec.text) + '</div></div>';
+    });
+    html += '<div class="sheet-acts">' +
+      '<button class="ghost-btn" id="chkCopy">复制报告</button>' +
+      '<button class="ghost-btn" id="chkToFb">写进审核意见</button>' +
+      '<button class="ghost-btn danger" id="chkDel">删除这份报告</button>' +
+      '<button class="primary-btn" id="chkAgain">重新检查</button></div>';
+
+    sheet(html, (body) => {
+      $('#chkCopy', body).onclick = () => copy(rec.text);
+      $('#chkToFb', body).onclick = () => {
+        const s = cur.steps.draft;
+        s.feedback = (s.feedback ? s.feedback + '\n' : '') + '【逻辑检查】\n' + rec.text;
+        Store.save(cur); closeSheet(); render(); toast('已写进审核意见');
+      };
+      $('#chkDel', body).onclick = () => {
+        if (!confirm('删除这份检查报告？删了就找不回来了。')) return;
+        deleteCheck(rec.id);
+        closeSheet();
+        toast('已删除');
+      };
+      $('#chkAgain', body).onclick = () => { closeSheet(); doStoryCheck(); };
+    });
+  }
+
+  function deleteCheck(id) {
+    cur.storyChecks = (cur.storyChecks || []).filter(x => x.id !== id);
+    Store.save(cur);
+    render();
+  }
+
+  function openCheckList() {
+    const list = cur.storyChecks || [];
+    if (!list.length) { toast('还没有检查报告'); return; }
+    let html = '<h2>逻辑检查报告 <button class="close">✕</button></h2>';
+    list.forEach((rec, i) => {
+      const r = parseCheckReport(rec.text);
+      const hi = r.problems.filter(p => /高/.test(p.level)).length;
+      html += '<div class="chk-item chk-item-mini">' +
+        '<div class="chk-head"><span class="chk-idx">' + fmtTime(rec.at) + '</span>' +
+        '<span class="chk-cause">问题 ' + r.problems.length + ' 个' + (hi ? '（严重 ' + hi + '）' : '') + '</span></div>' +
+        '<div class="chk-prob">' + esc(r.verdict || rec.text.slice(0, 40)) + '</div>' +
+        '<div class="sheet-acts"><button class="mini" data-open="' + i + '">查看</button>' +
+        '<button class="mini danger" data-del="' + i + '">删除</button></div></div>';
+    });
+    sheet(html, (body) => {
+      body.querySelectorAll('[data-open]').forEach(b => {
+        b.onclick = () => { closeSheet(); openCheckSheet(cur.storyChecks[+b.dataset.open]); };
+      });
+      body.querySelectorAll('[data-del]').forEach(b => {
+        b.onclick = () => {
+          if (!confirm('删除这份检查报告？')) return;
+          const idx = +b.dataset.del;
+          const id = cur.storyChecks[idx].id;
+          closeSheet(); deleteCheck(id); toast('已删除');
+        };
+      });
+    });
+  }
+
+  /* 正文页的「逻辑检查」卡片 */
+  function renderCheckCard(root) {
+    const list = (cur && cur.storyChecks) || [];
+    const c = el('div', 'card chk-card');
+    const h = el('h3', '', '整篇逻辑检查');
+    h.appendChild(el('span', 'tag', list.length ? list.length + ' 份报告' : '未检查'));
+    c.appendChild(h);
+    c.appendChild(el('div', 'hint', '把全部小节 + 大纲 + 设定放一起检查，找出矛盾并判断问题出在大纲还是正文。'));
+    const ops = el('div', 'doc-ops');
+    const b1 = el('button', 'mini fit-btn', '✧ 检查整篇逻辑');
+    b1.onclick = doStoryCheck;
+    ops.appendChild(b1);
+    if (list.length) {
+      const b2 = el('button', 'mini', '查看报告（' + list.length + '）');
+      b2.onclick = openCheckList;
+      const b3 = el('button', 'mini', '最新一份');
+      b3.onclick = () => openCheckSheet(list[0]);
+      ops.appendChild(b2); ops.appendChild(b3);
+    }
+    c.appendChild(ops);
+
+    if (list.length) {
+      const r = parseCheckReport(list[0].text);
+      const line = el('div', 'chk-summary');
+      line.textContent = (r.verdict || '（无总体判断）').slice(0, 80);
+      c.appendChild(line);
+    }
+    root.appendChild(c);
+  }
+
   /* ===== 空状态 ===== */
   function renderEmpty() {
     stage.innerHTML = '';
@@ -2312,10 +2502,10 @@
     pc.appendChild(el('h3', '', '提示词'));
     pc.appendChild(el('div', 'hint', '每个工序的提示词都可以改。{{topic}} 这类占位符会被自动替换成上一步的成果。'));
     const P = PROMPTS.get();
-    const keys = ['system', 'topic', 'setting', 'outline', 'draft', 'polish', 'trendFit', 'fitSetting', 'fitOutline', 'fitDraft', 'fitPolish', 'polishChunk', 'lead', 'leadFit', 'trendExtract', 'trendSuggest'];
+    const keys = ['system', 'topic', 'setting', 'outline', 'draft', 'polish', 'trendFit', 'fitSetting', 'fitOutline', 'fitDraft', 'fitPolish', 'polishChunk', 'lead', 'leadFit', 'storyCheck', 'trendExtract', 'trendSuggest'];
     const names = { system: '系统提示（全局）', topic: '① 选题', setting: '② 设定人设', outline: '③ 分节大纲', draft: '④ 逐节正文', polish: '⑤ 润色成稿',
       trendFit: '诊断 · 选题方向', fitSetting: '诊断 · 设定', fitOutline: '诊断 · 大纲', fitDraft: '诊断 · 正文', fitPolish: '诊断 · 定稿',
-      polishChunk: '⑤ 润色 · 单段', lead: '④ 导语 · 生成', leadFit: '④ 导语 · 诊断', trendExtract: '热门方向 · 拆解文章', trendSuggest: '热门方向 · 组合创意' };
+      polishChunk: '⑤ 润色 · 单段', lead: '④ 导语 · 生成', leadFit: '④ 导语 · 诊断', storyCheck: '④ 整篇逻辑检查', trendExtract: '热门方向 · 拆解文章', trendSuggest: '热门方向 · 组合创意' };
     keys.forEach(k => {
       const acc = el('div', 'acc');
       const hd = el('button', 'acc-hd');
