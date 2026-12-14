@@ -69,7 +69,7 @@
     if (!p || typeof p !== 'object') return p;
     // 关键：原地修改，不新建对象，避免外部持有的引用失效
     if (!p.brief || typeof p.brief !== 'object') p.brief = {};
-    const bd = { genre: '', tags: '', idea: '', pov: '第三人称', style: '', avoid: '' };
+    const bd = { genre: '', tags: '', idea: '', pov: '第一人称', style: '', avoid: '' };
     Object.keys(bd).forEach(key => { if (p.brief[key] === undefined) p.brief[key] = bd[key]; });
     if (!p.steps || typeof p.steps !== 'object') p.steps = {};
     const steps = p.steps;
@@ -116,7 +116,7 @@
       createdAt: Date.now(),
       updatedAt: Date.now(),
       brief: {           // 用户创作简报（全程可见）
-        genre: '', tags: '', idea: '', pov: '第三人称', style: '', avoid: ''
+        genre: '', tags: '', idea: '', pov: '第一人称', style: '', avoid: ''
       },
       step: 'topic',
       steps: {
