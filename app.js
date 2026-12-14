@@ -2374,6 +2374,12 @@
   /* 清除 Service Worker 缓存；返回清掉的条数 */
   async function clearAppCache(reload) {
     let count = 0;
+    // 通知 SW 自己也清一遍
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+        navigator.serviceWorker.controller.postMessage('clear-cache');
+      }
+    } catch (e) {}
     if ('caches' in window) {
       const keys = await caches.keys();
       for (const k of keys) {
