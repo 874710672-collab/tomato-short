@@ -258,7 +258,7 @@
     const pf = el('div', 'field');
     pf.appendChild(el('label', '', '人称视角'));
     const ps = el('select');
-    ['第三人称', '第一人称', '双视角交替'].forEach(v => {
+    ['第一人称', '第三人称', '双视角交替'].forEach(v => {
       const o = el('option', '', v); o.value = v; if (v === b.pov) o.selected = true; ps.appendChild(o);
     });
     ps.onchange = () => { b.pov = ps.value; persist(); };
