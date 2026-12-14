@@ -10,8 +10,38 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="短篇工坊">
-<link rel="stylesheet" href="style.css?v=46">
-<link rel="stylesheet" href="style2.css?v=46">
+<script>
+/* 启动看门狗：脚本没加载全（比如缓存坏了）时，自动清缓存并重载一次 */
+(function () {
+  var KEY = 'ts_watchdog';
+  window.addEventListener('load', function () {
+    setTimeout(function () {
+      var ok = typeof window.Store === 'object' && typeof window.Engine === 'object' && typeof window.PROMPTS === 'object';
+      var stage = document.getElementById('stage');
+      var rendered = stage && stage.children.length > 0;
+      if (ok && rendered) { try { sessionStorage.removeItem(KEY); } catch (e) {} return; }
+      var tried = 0;
+      try { tried = +(sessionStorage.getItem(KEY) || 0); } catch (e) {}
+      if (tried >= 1) return;                      // 只自动救一次，避免死循环
+      try { sessionStorage.setItem(KEY, '1'); } catch (e) {}
+      var go = function () { location.reload(); };
+      if ('caches' in window) {
+        caches.keys().then(function (ks) {
+          return Promise.all(ks.map(function (k) { return caches.delete(k); }));
+        }).then(function () {
+          if ('serviceWorker' in navigator) {
+            return navigator.serviceWorker.getRegistrations().then(function (rs) {
+              return Promise.all(rs.map(function (r) { return r.unregister(); }));
+            });
+          }
+        }).then(go, go);
+      } else { go(); }
+    }, 2500);
+  });
+})();
+</script>
+<link rel="stylesheet" href="style.css?v=47">
+<link rel="stylesheet" href="style2.css?v=47">
 </head>
 <body>
 <header id="topbar">
@@ -50,12 +80,12 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="store.js?v=46"></script>
-<script src="prompts.js?v=46"></script>
-<script src="api.js?v=46"></script>
-<script src="trends.js?v=46"></script>
-<script src="check.js?v=46"></script>
-<script src="engine.js?v=46"></script>
-<script src="app.js?v=46"></script>
+<script src="store.js?v=47"></script>
+<script src="prompts.js?v=47"></script>
+<script src="api.js?v=47"></script>
+<script src="trends.js?v=47"></script>
+<script src="check.js?v=47"></script>
+<script src="engine.js?v=47"></script>
+<script src="app.js?v=47"></script>
 </body>
 </html>
